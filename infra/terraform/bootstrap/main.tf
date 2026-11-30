@@ -315,6 +315,11 @@ resource "aws_iam_role_policy" "health_logs" {
         "lambda:GetFunctionConfiguration", "scheduler:GetSchedule",
       ]
       Resource = "*"
+      }, {
+      # Metadata only (exists, has a value, last changed). Cannot read the value.
+      Effect   = "Allow"
+      Action   = ["secretsmanager:DescribeSecret"]
+      Resource = "arn:aws:secretsmanager:${var.region}:${local.account_id}:secret:pnr-tracker/*"
     }]
   })
 }
