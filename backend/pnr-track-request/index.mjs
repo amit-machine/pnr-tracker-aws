@@ -66,10 +66,21 @@ export const handler = async (event) => {
     const existingTracking = await findActiveTracking(trackingKey);
 
     if (existingTracking) {
+      // The usual reason to submit the same request again is a missing or
+      // expired confirmation email. Re-subscribing sends a fresh one while
+      // the subscription is pending, and does nothing once it is confirmed.
+      const confirmationResent = await resendConfirmationIfPending(
+        existingTracking,
+        normalizedEmail,
+      );
+
       return response(409, {
         success: false,
-        message: "This PNR is already being tracked for this email address.",
+        message: confirmationResent
+          ? "This PNR is already being tracked for this email address. The confirmation email was sent again - please confirm it (check Spam or Junk) within 48 hours."
+          : "This PNR is already being tracked for this email address.",
         trackingId: existingTracking.trackingId,
+        confirmationResent,
       });
     }
 
@@ -198,7 +209,7 @@ export const handler = async (event) => {
     return response(200, {
       success: true,
       message:
-        "PNR tracking created. Please confirm the Amazon SNS subscription email before status alerts can be delivered.",
+        "PNR tracking created. Please confirm the Amazon SNS subscription email within 48 hours, otherwise tracking stops and status alerts are never delivered.",
       trackingId,
       pnr: normalizedPnr,
       email: normalizedEmail,
@@ -238,11 +249,44 @@ async function findActiveTracking(trackingKey) {
         ":active": true,
       },
 
-      ProjectionExpression: "trackingId, pnr, email, active",
+      ProjectionExpression:
+        "trackingId, pnr, email, active, snsTopicArn, notificationStatus",
     }),
   );
 
   return result.Items?.[0] || null;
+}
+
+// --------------------------------------------------
+// Ask SNS to send the confirmation email again for a request
+// whose subscription is not confirmed yet. Never throws: the
+// caller still returns its normal 409.
+// --------------------------------------------------
+
+async function resendConfirmationIfPending(tracking, email) {
+  if (!tracking.snsTopicArn || tracking.notificationStatus === "CONFIRMED") {
+    return false;
+  }
+
+  try {
+    await sns.send(
+      new SubscribeCommand({
+        TopicArn: tracking.snsTopicArn,
+        Protocol: "email",
+        Endpoint: email,
+        ReturnSubscriptionArn: true,
+      }),
+    );
+
+    return true;
+  } catch (error) {
+    console.warn(
+      `Could not resend confirmation for tracking ${tracking.trackingId}:`,
+      error,
+    );
+
+    return false;
+  }
 }
 
 // --------------------------------------------------
