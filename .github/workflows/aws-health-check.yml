@@ -35,6 +35,7 @@ jobs:
           HOURS: ${{ inputs.hours }}
         run: |
           set -uo pipefail
+          set +e  # a failing check must not hide the others
           [[ "$HOURS" =~ ^[0-9]+$ ]] || HOURS=6
           START_MS=$(( ($(date +%s) - HOURS*3600) * 1000 ))
           START_ISO=$(date -u -d "-${HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
@@ -69,7 +70,7 @@ jobs:
 
           echo "::group::Railkit secret (metadata only, never the value)"
           aws secretsmanager describe-secret --secret-id pnr-tracker/railkit-api-key \
-            --query '{name:Name,hasValue:length(keys(VersionIdsToStages||`{}`))>`0`,lastChanged:LastChangedDate}' --output table 2>&1 | head -12
+            --query '{name:Name,hasValue:length(keys(VersionIdsToStages||`{}`))>`0`,lastChanged:LastChangedDate}' --output table 2>&1 | head -12 || true
           echo "::endgroup::"
 
           echo "::group::Log health (counts only, last ${HOURS}h)"
