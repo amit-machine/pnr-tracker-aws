@@ -26,10 +26,12 @@ function TrackingResult({ tracking }) {
       badge={
         tracking.active
           ? { label: "Tracking active", tone: "success" }
-          : { label: "Stopped", tone: "neutral" }
+          : { label: "Final status", tone: "neutral" }
       }
       notice={
-        !tracking.active && stopReason ? `Tracking stopped: ${stopReason}` : null
+        !tracking.active && stopReason
+          ? `Tracking finished: ${stopReason}. Showing the final status until your journey ends.`
+          : null
       }
       passengers={tracking.lastStatus?.passengers || []}
     />

@@ -150,7 +150,7 @@ function TrackingLookup() {
 
       {current && current.length === 0 && (
         <section className="card empty">
-          No active tracking requests found.
+          No active or upcoming bookings found.
         </section>
       )}
 
