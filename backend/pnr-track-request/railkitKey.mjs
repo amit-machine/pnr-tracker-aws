@@ -5,10 +5,7 @@ import {
 
 // The Railkit API key lives in AWS Secrets Manager (secret name or ARN in the
 // RAILKIT_SECRET_ID environment variable). It is fetched once per cold start and
-// kept in memory. Never log it.
-//
-// Transitional fallback: if the secret has no value yet, the old RAILKIT_API_KEY
-// environment variable is used. Remove the fallback once the secret is in use.
+// kept in memory. Never log it or put it in an environment variable.
 
 const client = new SecretsManagerClient({});
 let cached;
@@ -20,29 +17,25 @@ export async function loadRailkitKey() {
 
   const secretId = process.env.RAILKIT_SECRET_ID;
 
-  if (secretId) {
-    try {
-      const out = await client.send(
-        new GetSecretValueCommand({ SecretId: secretId }),
-      );
-      const value = (out.SecretString || "").trim();
+  if (!secretId) {
+    throw new Error("RAILKIT_SECRET_ID is not set");
+  }
 
-      if (value) {
-        cached = value;
-        return cached;
-      }
-    } catch (err) {
-      // Log the error type only, never the response.
-      console.error(`Could not read the Railkit secret: ${err?.name}`);
+  try {
+    const out = await client.send(
+      new GetSecretValueCommand({ SecretId: secretId }),
+    );
+    const value = (out.SecretString || "").trim();
+
+    if (!value) {
+      throw new Error("The Railkit secret has no value");
     }
-  }
 
-  const fallback = (process.env.RAILKIT_API_KEY || "").trim();
-
-  if (fallback && fallback !== "CHANGE_ME") {
-    cached = fallback;
+    cached = value;
     return cached;
+  } catch (err) {
+    // Log the error type only, never the response.
+    console.error(`Could not read the Railkit secret: ${err?.name}`);
+    throw err;
   }
-
-  throw new Error("Railkit API key is not configured");
 }
