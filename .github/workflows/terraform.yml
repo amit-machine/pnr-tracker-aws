@@ -49,11 +49,6 @@ jobs:
           role-to-assume: arn:aws:iam::237004326230:role/github-actions-pnr-terraform-plan
           aws-region: ${{ env.AWS_REGION }}
 
-      # Temporary: adopt the live API Gateway routes/stage (IDs are generated).
-      # Remove this step together with imports.tf once the first apply succeeded.
-      - name: Generate API imports
-        run: ./scripts/gen-api-imports.sh
-
       - run: terraform fmt -check -recursive
       - run: terraform init
       - run: terraform validate
@@ -117,11 +112,6 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::237004326230:role/github-actions-pnr-terraform-apply
           aws-region: ${{ env.AWS_REGION }}
-
-      # Temporary: adopt the live API Gateway routes/stage (IDs are generated).
-      # Remove this step together with imports.tf once the first apply succeeded.
-      - name: Generate API imports
-        run: ./scripts/gen-api-imports.sh
 
       - run: terraform init
       # Re-plans and applies in one step; the PR plan is what was reviewed.

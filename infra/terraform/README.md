@@ -19,7 +19,7 @@ Infrastructure as code for PNR Tracker (`ap-south-1`). Needs Terraform **>= 1.11
 - **Amplify app / GitHub OIDC provider / existing `github-actions-pnr-deploy` role.** Still manual. Amplify is a good phase 2.
 - **Old Lambda execution roles.** Terraform creates new `pnr-tracker-*` roles and switches the functions to them. Delete the old roles afterwards.
 
-## First-time setup
+## First-time setup (already done for this account)
 
 1. **Bootstrap** (admin credentials, once, from your machine):
    ```bash
@@ -28,16 +28,8 @@ Infrastructure as code for PNR Tracker (`ap-south-1`). Needs Terraform **>= 1.11
    ```
    Keep the resulting `terraform.tfstate` (local state is intentional here).
 2. **GitHub**: create an environment named `production` (Settings -> Environments) and add yourself as a required reviewer. Only that environment can assume the apply role.
-3. **Adopt existing resources** (read access):
-   ```bash
-   cd infra/terraform
-   ./scripts/gen-api-imports.sh      # writes imports-api.tf (route/integration/stage IDs)
-   terraform init
-   terraform plan                    # READ THIS CAREFULLY
-   ```
-   `imports.tf` + `imports-api.tf` adopt the live table, functions, log groups, API and schedule. The plan will show differences between the defaults here and what is live (memory, timeout, runtime, architecture, CORS origins, GSI projection, schedule). Adjust `variables.tf` / `lambda.tf` until the plan only shows changes you want.
-4. `terraform apply`, then delete `imports.tf` and `imports-api.tf` and commit.
-5. From then on: change `.tf` files in a PR, read the plan comment, merge, approve the `production` deployment.
+3. **Adopt existing resources**: done. The first apply imported the live table, functions, log groups, API and schedule using temporary import blocks, which have since been removed.
+4. **From now on**, change `.tf` files in a PR, read the plan comment, merge, and approve the `production` deployment (the plan runs again on merge; apply only runs if it shows changes).
 
 ## Notes
 
