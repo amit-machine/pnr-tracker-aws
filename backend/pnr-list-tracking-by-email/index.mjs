@@ -37,6 +37,23 @@ const toPublic = (i) => ({
   updatedAt: i.updatedAt,
 });
 
+// Without an arrival time, keep a stopped booking visible this long after departure.
+const NO_ARRIVAL_GRACE_MS = 24 * 60 * 60 * 1000;
+
+// A stopped tracking (chart prepared, all confirmed, ...) stays listed until the
+// journey is over, so the user can still look up their train, coach and berth.
+const isJourneyUpcoming = (i, now = Date.now()) => {
+  const arrival = Date.parse(i.arrivalDate || "");
+  if (!Number.isNaN(arrival)) return now < arrival;
+  const departure = Date.parse(i.journeyDate || "");
+  if (!Number.isNaN(departure)) return now < departure + NO_ARRIVAL_GRACE_MS;
+  return false;
+};
+
+const isVisible = (i) =>
+  i.active === true ||
+  (i.stopReason !== "INVALID_PNR" && i.stopReason !== "JOURNEY_OVER" && isJourneyUpcoming(i));
+
 export const handler = async (event) => {
   // TODO(auth): identity currently comes from ?email= (NO authentication yet).
   // Once a JWT authorizer is attached, verified claims win and REQUIRE_AUTH=true
@@ -71,17 +88,23 @@ export const handler = async (event) => {
       const out = await ddb.send(
         new ScanCommand({
           TableName: TABLE,
-          // Only active trackings are returned; stopped ones are of no use here.
-          FilterExpression: (byPnr ? "pnr" : "email") + " = :k AND active = :t",
-          ExpressionAttributeValues: { ":k": byPnr ? pnr : email, ":t": true },
+          // Active trackings, plus stopped ones whose journey is still ahead
+          // (filtered below, since the date check can't be done in DynamoDB).
+          FilterExpression: (byPnr ? "pnr" : "email") + " = :k",
+          ExpressionAttributeValues: { ":k": byPnr ? pnr : email },
           ExclusiveStartKey,
         })
       );
-      items.push(...(out.Items || []));
+      items.push(...(out.Items || []).filter(isVisible));
       ExclusiveStartKey = out.LastEvaluatedKey;
     } while (ExclusiveStartKey);
 
-    items.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    // Active trackings first, then newest first.
+    items.sort(
+      (a, b) =>
+        (b.active === true) - (a.active === true) ||
+        (b.createdAt || "").localeCompare(a.createdAt || "")
+    );
     return respond(200, { success: true, data: { email: byPnr ? undefined : email, pnr: byPnr ? pnr : undefined, count: items.length, items: items.map(toPublic) } });
   } catch (err) {
     console.error("list-tracking-by-email failed", err);

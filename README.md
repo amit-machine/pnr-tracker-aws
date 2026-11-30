@@ -57,7 +57,7 @@ flowchart TD
 React 19 + Vite. The UI has two tabs:
 
 - **Check PNR** – look up a PNR and optionally start email tracking for it.
-- **My trackings** – find your active tracking requests by **email**, or look up one request by its **tracking ID**.
+- **My trackings** – find your active tracking requests (and finished ones until the journey ends) by **email**, or look up one request by its **tracking ID**.
 
 The active tab is kept in the URL hash (`#status` / `#trackings`), so a reload stays on the same tab. Both tabs stay mounted (the inactive one is just hidden), so what you typed and any results survive switching tabs. On **My trackings**, the email and tracking-ID inputs are kept separately, so switching between them never clears the email. The last email searched on **My trackings** is also kept in the browser's `localStorage` (one email at a time, key `pnr-tracker:last-email`), so after a reload that search is restored and run again automatically. Searching a different email replaces it.
 
@@ -96,7 +96,7 @@ frontend/
 - **`TrainCard`** – the shared card shown for every train, whether it comes from a live PNR check or from a saved tracking. It shows the PNR, train name and number, a departure → arrival timeline (times, dates, stations, journey duration, all in IST), chips for class (e.g. `Sleeper (SL)`, `AC 3 Tier (3A)`), quota, distance and chart status, and the passengers with colour-coded status pills (green confirmed, amber RAC, red waiting list, grey cancelled).
 - **`PnrForm`** – validates a 10-digit PNR, calls `GET /pnr/{pnr}`, renders `PnrStatus`, and shows `TrackingForm` only if the PNR can still be tracked.
 - **`TrackingForm`** – validates an email, calls `POST /track`, and shows the tracking ID with a copy button.
-- **`TrackingLookup`** – a switch between **Email** and **Tracking ID**, each with its own input and results. Email calls `GET /trackings?email=` and lists **active** trackings only; Tracking ID calls `GET /track/{id}` and shows that request, including why it stopped if it did. The last email searched is remembered (see the Frontend section).
+- **`TrackingLookup`** – a switch between **Email** and **Tracking ID**, each with its own input and results. Email calls `GET /trackings?email=` and lists active trackings plus finished ones whose journey is still ahead (so the final coach/berth stays visible); Tracking ID calls `GET /track/{id}` and shows that request, including why it stopped if it did. The last email searched is remembered (see the Frontend section).
 
 ## Shared logic (`utils/pnrUtils.js`)
 
@@ -117,7 +117,7 @@ Five Lambda functions behind one API Gateway HTTP API, in `ap-south-1`.
 | `GET`  | `/pnr/{pnr}` | `pnr-checker` (`pnr-status-checker`) | Current PNR status from Railkit |
 | `POST` | `/track` | `pnr-track-request` | Start tracking a PNR for an email |
 | `GET`  | `/track/{trackingId}` | `pnr-get-tracking` | Get one tracking request |
-| `GET`  | `/trackings?email=…` (or `?pnr=…`, which the UI no longer uses) | `pnr-list-tracking-by-email` | List **active** trackings for an email, newest first |
+| `GET`  | `/trackings?email=…` (or `?pnr=…`, which the UI no longer uses) | `pnr-list-tracking-by-email` | List active trackings, plus stopped ones until the journey ends, for an email (active first, then newest) |
 | –      | (EventBridge Scheduler) | `pnr-update-tracking` | Re-check every active PNR and notify on change |
 
 Base URL: `https://wqhly6ibz1.execute-api.ap-south-1.amazonaws.com`
@@ -135,7 +135,7 @@ Base URL: `https://wqhly6ibz1.execute-api.ap-south-1.amazonaws.com`
 
 Both return only client-safe fields: `trackingId`, `pnr`, `trainNumber`, `trainName`, `source`, `destination`, `journeyDate` (departure), `arrivalDate`, `travelClass`, `quota`, `lastStatus`, `active`, `stopReason` (plus `notificationStatus` for get, `createdAt`/`updatedAt`/`email` for list). SNS ARNs and other internals are never returned.
 
-The list Lambda runs a filtered `Scan` (`email = :k AND active = true`, or `pnr = :k …`) because the `PnrEmailIndex` GSI is keyed on `pnr#email` and cannot be queried by email alone. That is fine for a small table; add a GSI on `email` if it grows.
+The list Lambda runs a filtered `Scan` (`email = :k`, or `pnr = :k`) and then keeps active trackings plus stopped ones whose journey is not over yet (before `arrivalDate`, or 24h after `journeyDate` if there is no arrival time; `INVALID_PNR` and `JOURNEY_OVER` are dropped). A Scan is used because the `PnrEmailIndex` GSI is keyed on `pnr#email` and cannot be queried by email alone. That is fine for a small table; add a GSI on `email` if it grows.
 
 > **Known gap – authentication:** `GET /trackings` (and the other routes) are **unauthenticated**. Anyone who knows an email or PNR can list its trackings. This is accepted for a personal project. If it needs fixing: add a Cognito user pool + JWT authorizer on the route, set `REQUIRE_AUTH=true` on the Lambda (it already prefers a verified `email` claim and then ignores `?email=`/`?pnr=`), and add sign-in to the frontend.
 
