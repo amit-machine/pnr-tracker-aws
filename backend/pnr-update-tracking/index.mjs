@@ -11,8 +11,9 @@ import {
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { checkPNRStatus, configure } from "railkit";
+import { loadRailkitKey } from "./railkitKey.mjs";
 
-configure(process.env.RAILKIT_API_KEY);
+configure(await loadRailkitKey());
 
 const client = new DynamoDBClient({});
 const dynamo = DynamoDBDocumentClient.from(client);
