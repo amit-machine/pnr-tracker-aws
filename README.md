@@ -189,7 +189,7 @@ Lambda environment variables (set in the Lambda configuration; never commit secr
 
 | Variable | Used by | Purpose |
 | -------- | ------- | ------- |
-| `RAILKIT_SECRET_ID` | `pnr-checker`, `pnr-track-request`, `pnr-update-tracking` | Name of the Secrets Manager secret holding the Railkit key (`pnr-tracker/railkit-api-key`); read at cold start. The old `RAILKIT_API_KEY` env var is only a transitional fallback |
+| `RAILKIT_SECRET_ID` | `pnr-checker`, `pnr-track-request`, `pnr-update-tracking` | Name of the Secrets Manager secret holding the Railkit key (`pnr-tracker/railkit-api-key`); read at cold start. The key itself is never an environment variable |
 | `TRACKING_TABLE_NAME` | `pnr-track-request`, `pnr-get-tracking`, `pnr-update-tracking` | DynamoDB table name |
 | `TABLE_NAME` | `pnr-list-tracking-by-email` | DynamoDB table name (defaults to `pnr-tracking`) |
 | `REQUIRE_AUTH` | `pnr-list-tracking-by-email` | Optional; `true` rejects unauthenticated calls (see the auth note) |

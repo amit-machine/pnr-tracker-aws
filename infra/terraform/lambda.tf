@@ -8,13 +8,8 @@ locals {
   # Memory/timeout/runtime below match what is live today (read from the first plan).
   # The Railkit key lives in Secrets Manager (see secrets.tf); Lambdas only get the
   # secret's NAME and read the value at runtime. Terraform never sees the value.
-  #
-  # TRANSITIONAL: the old RAILKIT_API_KEY env var still exists on the live functions.
-  # Terraform ignores it (see ignore_changes) and the code only falls back to it if the
-  # secret has no value. A follow-up change removes it once the secret is in use.
   railkit_env = {
     RAILKIT_SECRET_ID = aws_secretsmanager_secret.railkit.name
-    RAILKIT_API_KEY   = "CHANGE_ME"
   }
   railkit_policy = [
     { actions = ["secretsmanager:GetSecretValue"], resources = [aws_secretsmanager_secret.railkit.arn] },
@@ -171,7 +166,6 @@ resource "aws_lambda_function" "this" {
     ignore_changes = [
       filename,
       source_code_hash,
-      environment[0].variables["RAILKIT_API_KEY"],
     ]
   }
 }
