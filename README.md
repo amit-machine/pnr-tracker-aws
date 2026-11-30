@@ -16,6 +16,7 @@ frontend/              React + Vite app
 infra/                 IAM policy files for the Lambda deploy role; infra/terraform/ holds the Terraform stack (see its README)
 .github/workflows/     deploy-lambdas.yml, terraform.yml (plan on PR, gated apply on main)
 amplify.yml            Amplify build spec for the frontend (monorepo)
+TRACKER.md             open issues and follow-ups
 ```
 
 ## Architecture
@@ -161,6 +162,9 @@ Tracking stops when any of these is reached, and the reason is stored as `stopRe
 | `ALL_CANCELLED` | All passengers cancelled |
 | `JOURNEY_OVER` | Departure time has passed |
 | `INVALID_PNR` | Railkit reports the PNR as not found on **3 consecutive** scheduled runs |
+| `UNCONFIRMED` | The SNS email subscription was still not confirmed 48 hours after creation (SNS discards pending subscriptions after 48h); closed silently |
+
+If the subscription is unconfirmed, the run does not check Railkit. It still closes the request when the journey has passed (`JOURNEY_OVER`) or the 48h window is over (`UNCONFIRMED`), so nothing is polled forever. Once the subscription is seen confirmed, `notificationStatus` is saved as `CONFIRMED` (`UNCONFIRMED` if it is closed unconfirmed).
 
 A single "invalid PNR" response is not enough: Railkit's upstream source can return the same error during an outage or maintenance window. `invalidCheckCount` must reach the threshold, and any successful check in between resets it to zero.
 

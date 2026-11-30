@@ -28,6 +28,9 @@ const sns = new SNSClient({
 // being mistaken for a permanently dead PNR.
 const INVALID_PNR_CONFIRMATION_THRESHOLD = 3;
 
+// SNS removes an email subscription that is still unconfirmed after 48 hours.
+const UNCONFIRMED_TIMEOUT_MS = 48 * 60 * 60 * 1000;
+
 // --------------------------------------------------
 // Index passengers by serial number for diffing
 // --------------------------------------------------
@@ -420,6 +423,86 @@ async function isNotificationConfirmed(record) {
 }
 
 // --------------------------------------------------
+// Persist notificationStatus = CONFIRMED once the SNS
+// subscription is seen live. Legacy records with no topic
+// are skipped. Failure here must not block the status check.
+// --------------------------------------------------
+
+async function markNotificationConfirmed(record) {
+  if (!record.snsTopicArn || record.notificationStatus === "CONFIRMED") {
+    return;
+  }
+
+  try {
+    await dynamo.send(
+      new UpdateCommand({
+        TableName: process.env.TRACKING_TABLE_NAME,
+        Key: { trackingId: record.trackingId },
+        UpdateExpression: "SET notificationStatus = :status",
+        ExpressionAttributeValues: { ":status": "CONFIRMED" },
+      }),
+    );
+
+    record.notificationStatus = "CONFIRMED";
+
+    console.log(`Notification confirmed for tracking ${record.trackingId}`);
+  } catch (error) {
+    console.warn(
+      `Failed to save notificationStatus for tracking ${record.trackingId}:`,
+      error,
+    );
+  }
+}
+
+// --------------------------------------------------
+// Decide whether a request whose SNS subscription is not
+// confirmed should be closed. SNS discards pending
+// subscriptions after 48 hours, so waiting longer is pointless.
+// --------------------------------------------------
+
+function getUnconfirmedStopReason(record) {
+  if (isJourneyOver(record.journeyDate)) {
+    return "JOURNEY_OVER";
+  }
+
+  const createdAt = new Date(record.createdAt).getTime();
+
+  if (
+    !Number.isNaN(createdAt) &&
+    Date.now() - createdAt >= UNCONFIRMED_TIMEOUT_MS
+  ) {
+    return "UNCONFIRMED";
+  }
+
+  return null;
+}
+
+// Closes without sending an email (there is no confirmed recipient) and
+// removes the now-useless SNS topic.
+async function closeUnconfirmedTracking(record, stopReason) {
+  await dynamo.send(
+    new UpdateCommand({
+      TableName: process.env.TRACKING_TABLE_NAME,
+      Key: { trackingId: record.trackingId },
+      UpdateExpression:
+        "SET updatedAt = :updatedAt, active = :active, stopReason = :stopReason, notificationStatus = :notificationStatus",
+      ExpressionAttributeValues: {
+        ":updatedAt": new Date().toISOString(),
+        ":active": false,
+        ":stopReason": stopReason,
+        ":notificationStatus": "UNCONFIRMED",
+      },
+    }),
+  );
+
+  await deleteNotificationTopic(record);
+
+  console.log(
+    `Tracking ${record.trackingId} marked INACTIVE (${stopReason}, SNS subscription never confirmed)`,
+  );
+}
+
+// --------------------------------------------------
 // Check whether all passengers are confirmed
 // --------------------------------------------------
 
@@ -549,6 +632,18 @@ export const handler = async () => {
         );
 
         if (!(await isNotificationConfirmed(record))) {
+          // Nobody can receive emails for this request yet. It must still
+          // be able to close, otherwise it would be polled forever.
+          const unconfirmedReason = getUnconfirmedStopReason(record);
+
+          if (unconfirmedReason) {
+            await closeUnconfirmedTracking(record, unconfirmedReason);
+
+            finalCount++;
+
+            continue;
+          }
+
           unchangedCount++;
 
           console.log(
@@ -557,6 +652,8 @@ export const handler = async () => {
 
           continue;
         }
+
+        await markNotificationConfirmed(record);
 
         // 3. Fetch latest PNR status
 
