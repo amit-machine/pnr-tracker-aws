@@ -11,8 +11,9 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { randomUUID } from "crypto";
 import { checkPNRStatus, configure } from "railkit";
+import { loadRailkitKey } from "./railkitKey.mjs";
 
-configure(process.env.RAILKIT_API_KEY);
+configure(await loadRailkitKey());
 
 const dynamoClient = new DynamoDBClient({});
 const dynamo = DynamoDBDocumentClient.from(dynamoClient);

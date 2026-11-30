@@ -249,6 +249,17 @@ resource "aws_iam_role_policy" "apply" {
         Resource = "arn:aws:iam::${local.account_id}:role/pnr-tracker-*"
       },
       {
+        # Manage the secret's existence and settings, but NOT read or write its value.
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:DescribeSecret",
+          "secretsmanager:UpdateSecret", "secretsmanager:TagResource", "secretsmanager:UntagResource",
+          "secretsmanager:GetResourcePolicy", "secretsmanager:PutResourcePolicy", "secretsmanager:DeleteResourcePolicy",
+          "secretsmanager:RestoreSecret",
+        ]
+        Resource = "arn:aws:secretsmanager:${var.region}:${local.account_id}:secret:pnr-tracker/*"
+      },
+      {
         Effect   = "Allow"
         Action   = "sts:GetCallerIdentity"
         Resource = "*"
