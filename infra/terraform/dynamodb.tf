@@ -28,10 +28,6 @@ resource "aws_dynamodb_table" "tracking" {
     enabled = var.enable_dynamodb_pitr
   }
 
-  server_side_encryption {
-    enabled = true
-  }
-
   deletion_protection_enabled = true
 
   lifecycle {

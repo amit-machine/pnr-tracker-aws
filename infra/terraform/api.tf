@@ -6,7 +6,7 @@ resource "aws_apigatewayv2_api" "this" {
     allow_origins = var.cors_allowed_origins
     allow_methods = ["GET", "POST", "OPTIONS"]
     allow_headers = ["content-type"]
-    max_age       = 3600
+    max_age       = 0
   }
 }
 
@@ -15,7 +15,7 @@ resource "aws_apigatewayv2_integration" "this" {
 
   api_id                 = aws_apigatewayv2_api.this.id
   integration_type       = "AWS_PROXY"
-  integration_uri        = aws_lambda_function.this[each.key].invoke_arn
+  integration_uri        = aws_lambda_function.this[each.key].arn # same form as the live integrations
   payload_format_version = "2.0"
 }
 

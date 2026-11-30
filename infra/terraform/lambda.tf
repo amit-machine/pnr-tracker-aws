@@ -5,6 +5,7 @@ locals {
   table_arn  = aws_dynamodb_table.tracking.arn
   sns_arn    = "arn:aws:sns:${var.region}:${local.account_id}:pnr-tracker-*" # one topic per tracking
 
+  # Memory/timeout/runtime below match what is live today (read from the first plan).
   # RAILKIT_API_KEY is a secret: Terraform only seeds a placeholder and then
   # ignores the value (see ignore_changes), so set the real one in the Lambda
   # console / CLI. Note the live value still ends up in the (encrypted) state.
@@ -14,14 +15,16 @@ locals {
     checker = {
       name    = "pnr-status-checker" # code lives in backend/pnr-checker
       route   = "GET /pnr/{pnr}"
+      runtime = "nodejs24.x"
       memory  = 128
-      timeout = 15
+      timeout = 30
       env     = local.railkit_env
       policy  = []
     }
     track = {
       name    = "pnr-track-request"
       route   = "POST /track"
+      runtime = "nodejs24.x"
       memory  = 128
       timeout = 30
       env     = merge(local.railkit_env, { TRACKING_TABLE_NAME = var.table_name })
@@ -33,8 +36,9 @@ locals {
     get = {
       name    = "pnr-get-tracking"
       route   = "GET /track/{trackingId}"
+      runtime = "nodejs24.x"
       memory  = 128
-      timeout = 10
+      timeout = 30
       env     = { TRACKING_TABLE_NAME = var.table_name }
       policy = [
         { actions = ["dynamodb:GetItem"], resources = [local.table_arn] },
@@ -43,8 +47,9 @@ locals {
     list = {
       name    = "pnr-list-tracking-by-email"
       route   = "GET /trackings"
-      memory  = 128
-      timeout = 15
+      runtime = "nodejs22.x"
+      memory  = 256
+      timeout = 10
       env     = { TABLE_NAME = var.table_name }
       policy = [
         { actions = ["dynamodb:Scan"], resources = [local.table_arn] },
@@ -53,8 +58,9 @@ locals {
     update = {
       name    = "pnr-update-tracking"
       route   = null # invoked by the scheduler, not the API
-      memory  = 256
-      timeout = 300
+      runtime = "nodejs24.x"
+      memory  = 128
+      timeout = 30
       env     = merge(local.railkit_env, { TRACKING_TABLE_NAME = var.table_name })
       policy = [
         { actions = ["dynamodb:Scan", "dynamodb:UpdateItem"], resources = [local.table_arn] },
@@ -134,7 +140,7 @@ resource "aws_lambda_function" "this" {
   function_name = each.value.name
   role          = aws_iam_role.lambda[each.key].arn
   handler       = "index.handler"
-  runtime       = var.lambda_runtime
+  runtime       = each.value.runtime
   architectures = [var.lambda_architecture]
   memory_size   = each.value.memory
   timeout       = each.value.timeout

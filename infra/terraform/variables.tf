@@ -19,12 +19,6 @@ variable "cors_allowed_origins" {
   ]
 }
 
-variable "lambda_runtime" {
-  description = "Node.js runtime for all functions (CI builds with Node 22)."
-  type        = string
-  default     = "nodejs22.x"
-}
-
 variable "lambda_architecture" {
   description = "Lambda CPU architecture. Check the live functions before the first apply."
   type        = string
