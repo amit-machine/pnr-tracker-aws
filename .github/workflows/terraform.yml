@@ -1,0 +1,118 @@
+name: Terraform
+
+# Pull requests touching infra/terraform: plan, post the result on the PR.
+# Push to main: plan, then apply once a reviewer approves the `production`
+# environment (Settings -> Environments). No long-lived AWS keys: OIDC only.
+on:
+  pull_request:
+    paths:
+      - "infra/terraform/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/terraform/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write # AWS OIDC login
+  contents: read
+  pull-requests: write # plan comment
+
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+defaults:
+  run:
+    working-directory: infra/terraform
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.12.2"
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::237004326230:role/github-actions-pnr-terraform-plan
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: terraform fmt -check -recursive
+      - run: terraform init
+      - run: terraform validate
+
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -lock=false -no-color -detailed-exitcode -out=tfplan > plan.txt 2>&1
+          code=$?
+          cat plan.txt
+          # 0 = no changes, 2 = changes, 1 = error
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" -ne 1 ]
+
+      - name: Show plan in job summary
+        if: always()
+        run: |
+          {
+            echo '### Terraform plan'
+            echo '```'
+            tail -c 60000 plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment plan on the PR
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('infra/terraform/plan.txt', 'utf8').slice(-60000);
+            const marker = '<!-- terraform-plan -->';
+            const text = `${marker}\n### Terraform plan\n\`\`\`\n${body}\n\`\`\``;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const prev = comments.find(c => c.body && c.body.startsWith(marker));
+            if (prev) await github.rest.issues.updateComment({ owner, repo, comment_id: prev.id, body: text });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
+    outputs:
+      exitcode: ${{ steps.plan.outputs.exitcode }}
+
+  apply:
+    needs: plan
+    if: >
+      needs.plan.outputs.exitcode == '2' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # required reviewers gate this job
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.12.2"
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::237004326230:role/github-actions-pnr-terraform-apply
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: terraform init
+      # Re-plans and applies in one step; the PR plan is what was reviewed.
+      - run: terraform apply -auto-approve

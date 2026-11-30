@@ -21,3 +21,10 @@ pnpm-debug.log*
 .claude/
 .DS_Store
 Thumbs.db
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+.placeholder.zip

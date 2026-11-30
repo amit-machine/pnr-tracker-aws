@@ -13,8 +13,8 @@ It is meant for personal use and a small group of friends, not as a public or pr
 ```text
 backend/               5 Lambda functions, one folder each
 frontend/              React + Vite app
-infra/                 IAM policy files for the GitHub Actions deploy role
-.github/workflows/     deploy-lambdas.yml - deploys changed Lambdas on push
+infra/                 IAM policy files for the Lambda deploy role; infra/terraform/ holds the Terraform stack (see its README)
+.github/workflows/     deploy-lambdas.yml, terraform.yml (plan on PR, gated apply on main)
 amplify.yml            Amplify build spec for the frontend (monorepo)
 ```
 
