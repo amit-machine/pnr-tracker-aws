@@ -57,9 +57,12 @@ jobs:
         id: plan
         run: |
           set +e
-          terraform plan -lock=false -no-color -detailed-exitcode -out=tfplan > plan.txt 2>&1
-          code=$?
-          cat plan.txt
+          # This repo is public: scrub secrets (e.g. Lambda environment variables
+          # shown in the plan) and 10-digit PNRs before anything is printed or posted.
+          terraform plan -lock=false -no-color -detailed-exitcode -out=tfplan 2>&1 \
+            | sed -E 's/railkit_[A-Za-z0-9]+/railkit_***REDACTED***/g; s/("[A-Za-z_]*(KEY|SECRET|TOKEN|PASSWORD)[A-Za-z_]*" *= *)"[^"]*"/\1"***REDACTED***"/Ig; s/\b[0-9]{10}\b/**********/g' \
+            | tee plan.txt
+          code=${PIPESTATUS[0]}
           # 0 = no changes, 2 = changes, 1 = error
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
           [ "$code" -ne 1 ]
@@ -115,4 +118,8 @@ jobs:
 
       - run: terraform init
       # Re-plans and applies in one step; the PR plan is what was reviewed.
-      - run: terraform apply -auto-approve
+      - name: Apply
+        run: |
+          set -o pipefail
+          terraform apply -auto-approve -no-color 2>&1 \
+            | sed -E 's/railkit_[A-Za-z0-9]+/railkit_***REDACTED***/g; s/("[A-Za-z_]*(KEY|SECRET|TOKEN|PASSWORD)[A-Za-z_]*" *= *)"[^"]*"/\1"***REDACTED***"/Ig; s/\b[0-9]{10}\b/**********/g'

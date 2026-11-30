@@ -257,6 +257,57 @@ resource "aws_iam_role_policy" "apply" {
   })
 }
 
+# Health check: metadata and logs only (no reading of DynamoDB items), usable from
+# the manual "AWS health check" workflow on main. ViewOnlyAccess is a managed policy
+# that AWS extends to new services, so resources added later are covered too.
+data "aws_iam_policy_document" "trust_health" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [local.oidc_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["${var.github_subject_prefix}:ref:refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "health" {
+  name               = "github-actions-pnr-health-check"
+  assume_role_policy = data.aws_iam_policy_document.trust_health.json
+}
+
+resource "aws_iam_role_policy_attachment" "health_viewonly" {
+  role       = aws_iam_role.health.name
+  policy_arn = "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"
+}
+
+resource "aws_iam_role_policy" "health_logs" {
+  name = "read-logs-and-metrics"
+  role = aws_iam_role.health.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "logs:Describe*", "logs:Get*", "logs:FilterLogEvents", "logs:StartQuery", "logs:StopQuery",
+        "cloudwatch:Get*", "cloudwatch:List*", "cloudwatch:Describe*",
+        "lambda:GetFunctionConfiguration", "scheduler:GetSchedule",
+      ]
+      Resource = "*"
+    }]
+  })
+}
+
 output "state_bucket" {
   value = aws_s3_bucket.state.bucket
 }
@@ -267,4 +318,8 @@ output "plan_role_arn" {
 
 output "apply_role_arn" {
   value = aws_iam_role.apply.arn
+}
+
+output "health_role_arn" {
+  value = aws_iam_role.health.arn
 }

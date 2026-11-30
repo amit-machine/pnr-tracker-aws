@@ -36,3 +36,11 @@ Infrastructure as code for PNR Tracker (`ap-south-1`). Needs Terraform **>= 1.11
 - The apply role can create roles named `pnr-tracker-*` with any policy, so treat approval of the `production` environment as the real control.
 - Commit `.terraform.lock.hcl` after your first local `terraform init` (add other platforms with `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64`).
 - The API Gateway URL does not change as long as the import in step 3 is used; do not replace the API or you will have to update `VITE_API_BASE_URL` in Amplify.
+
+## Health check
+
+`.github/workflows/aws-health-check.yml` (Actions tab -> Run workflow, on `main`) reads the live account through the read-only `github-actions-pnr-health-check` role (ViewOnlyAccess + logs/metrics, no DynamoDB item reads): schedule state, function settings, invocation/error counts, log health counts for the update Lambda, table and API. The repo is public, so it prints counts and settings only, never log lines, environment variables, emails or PNRs. After adding the role to `bootstrap/`, run `terraform apply` there once.
+
+## Public repo: nothing sensitive in CI output
+
+The plan/apply steps pipe Terraform output through a redaction filter (keys, secrets, tokens, 10-digit PNRs) because plans print Lambda environment variables. Keep that filter if you edit the workflow.
