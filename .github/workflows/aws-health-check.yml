@@ -1,0 +1,87 @@
+name: AWS health check
+
+# Manual, read-only look at the live AWS resources. Run from the Actions tab.
+# AWS access: OIDC role github-actions-pnr-health-check (ViewOnlyAccess + logs).
+#
+# THIS REPO IS PUBLIC, so everything printed here is world-readable. The checks
+# below print counts, names and settings only: never environment variables,
+# log lines, emails or PNRs. Keep it that way when adding checks.
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "How many hours back to look at logs and metrics"
+        default: "6"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::237004326230:role/github-actions-pnr-health-check
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Check
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: |
+          set -uo pipefail
+          [[ "$HOURS" =~ ^[0-9]+$ ]] || HOURS=6
+          START_MS=$(( ($(date +%s) - HOURS*3600) * 1000 ))
+          START_ISO=$(date -u -d "-${HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
+          END_ISO=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "Looking back ${HOURS}h"
+
+          echo "::group::Schedule"
+          aws scheduler get-schedule --name pnr-tracker-update-schedule \
+            --query '{state:State,expression:ScheduleExpression,timezone:ScheduleExpressionTimezone}' --output table
+          echo "::endgroup::"
+
+          echo "::group::Functions (settings only)"
+          for fn in pnr-status-checker pnr-track-request pnr-get-tracking pnr-list-tracking-by-email pnr-update-tracking; do
+            aws lambda get-function-configuration --function-name "$fn" \
+              --query '{name:FunctionName,runtime:Runtime,memory:MemorySize,timeout:Timeout,lastModified:LastModified,state:State,lastUpdate:LastUpdateStatus}' --output json | tr -d '\n '
+            echo
+          done
+          echo "::endgroup::"
+
+          echo "::group::Invocations and errors (per function, last ${HOURS}h)"
+          for fn in pnr-status-checker pnr-track-request pnr-get-tracking pnr-list-tracking-by-email pnr-update-tracking; do
+            for metric in Invocations Errors Throttles; do
+              v=$(aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name "$metric" \
+                --dimensions Name=FunctionName,Value="$fn" --start-time "$START_ISO" --end-time "$END_ISO" \
+                --period $((HOURS*3600)) --statistics Sum --query 'Datapoints[0].Sum' --output text)
+              [ "$v" = "None" ] && v=0
+              printf '%s %s=%s  ' "$fn" "$metric" "$v"
+            done
+            echo
+          done
+          echo "::endgroup::"
+
+          echo "::group::Update Lambda: log health (counts only)"
+          LG=/aws/lambda/pnr-update-tracking
+          count() { aws logs filter-log-events --log-group-name "$LG" --start-time "$START_MS" --filter-pattern "$1" --query 'length(events)' --output text 2>/dev/null || echo "n/a"; }
+          echo "runs started (START lines): $(count '"START RequestId"')"
+          echo "runs finished (END lines): $(count '"END RequestId"')"
+          echo "lines mentioning AccessDenied: $(count 'AccessDenied')"
+          echo "lines mentioning ERROR/Error: $(count '?ERROR ?Error')"
+          echo "lines mentioning Task timed out: $(count '"Task timed out"')"
+          echo "::endgroup::"
+
+          echo "::group::DynamoDB table"
+          aws dynamodb describe-table --table-name pnr-tracking \
+            --query 'Table.{status:TableStatus,items:ItemCount,billing:BillingModeSummary.BillingMode,deletionProtection:DeletionProtectionEnabled}' --output table
+          echo "::endgroup::"
+
+          echo "::group::API"
+          aws apigatewayv2 get-apis --query "Items[?Name=='pnr-tracker-api'].{id:ApiId,endpoint:ApiEndpoint}" --output table
+          echo "::endgroup::"
