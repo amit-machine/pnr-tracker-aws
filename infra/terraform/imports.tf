@@ -21,8 +21,10 @@ import {
   id       = each.value.name
 }
 
+# The list function's log group does not exist yet (never logged anything), so it is
+# created by Terraform instead of imported.
 import {
-  for_each = local.lambdas
+  for_each = { for k, v in local.lambdas : k => v if k != "list" }
   to       = aws_cloudwatch_log_group.lambda[each.key]
   id       = "/aws/lambda/${each.value.name}"
 }
