@@ -46,6 +46,8 @@ export function stopReasonLabel(stopReason) {
       return "Journey completed";
     case "INVALID_PNR":
       return "PNR no longer available";
+    case "UNCONFIRMED":
+      return "Email subscription was not confirmed in time";
     default:
       return null;
   }

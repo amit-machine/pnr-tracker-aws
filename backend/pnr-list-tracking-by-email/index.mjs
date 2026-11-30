@@ -52,7 +52,7 @@ const isJourneyUpcoming = (i, now = Date.now()) => {
 
 const isVisible = (i) =>
   i.active === true ||
-  (i.stopReason !== "INVALID_PNR" && i.stopReason !== "JOURNEY_OVER" && isJourneyUpcoming(i));
+  (i.stopReason !== "INVALID_PNR" && i.stopReason !== "JOURNEY_OVER" && i.stopReason !== "UNCONFIRMED" && isJourneyUpcoming(i));
 
 export const handler = async (event) => {
   // TODO(auth): identity currently comes from ?email= (NO authentication yet).

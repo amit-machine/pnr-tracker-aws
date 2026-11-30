@@ -11,7 +11,7 @@ Last reviewed: 2026-11-30 (read-only AWS check + full code/README review)
 
 ## Bugs
 
-### BUG-1 Stale active tracking is never updated or stopped  `open`
+### BUG-1 Stale active tracking is never updated or stopped  `fixing` (code done, not deployed)
 **Seen:** one record is still `active=true` 12 days after its journey date, still
 "Chart Not Prepared", and `updatedAt == createdAt` (never updated since creation).
 The scheduler Lambda finds it on every 30-minute run and does nothing.
@@ -23,7 +23,9 @@ fetch, the chart/confirmed/cancelled checks, and the `JOURNEY_OVER` check. A rec
 whose SNS subscription is never seen as confirmed therefore stays active forever and
 is polled forever, even after the journey has passed.
 
-**Fix ideas:**
+**Fix implemented (branch, untested against live AWS):** unconfirmed records now close on `JOURNEY_OVER` or after 48h (`UNCONFIRMED`, silent, topic deleted); list Lambda and UI know the new reason. The existing stale record will close on the first run after deploy.
+
+**Original fix ideas:**
 - Run the cheap local checks (`isJourneyOver`, optionally an age limit) *before* the
   SNS confirmation gate so such records can always close.
 - Add a timeout for unconfirmed subscriptions (SNS drops pending subscriptions after
@@ -31,7 +33,7 @@ is polled forever, even after the journey has passed.
 - Decide what to do with the existing stale record (needs owner approval before any
   data change).
 
-### BUG-2 `notificationStatus` is never updated  `open`
+### BUG-2 `notificationStatus` is never updated  `fixing` (code done, not deployed)
 **Seen:** all 10 records have `notificationStatus = PENDING_CONFIRMATION`, including
 ones the owner confirmed.
 
@@ -40,7 +42,9 @@ ones the owner confirmed.
 `pnr-update-tracking` only reads SNS state via `isNotificationConfirmed()` and never
 persists the result. `pnr-get-tracking` just returns the stored value.
 
-**Fix ideas:**
+**Fix implemented:** the update Lambda saves `CONFIRMED` when it sees a live subscription (`UNCONFIRMED` when closing unconfirmed). Old inactive records are not backfilled yet (DATA item, needs approval).
+
+**Original fix ideas:**
 - In `pnr-update-tracking`, when a subscription is seen confirmed, `UpdateItem`
   `notificationStatus = CONFIRMED` (and a `PENDING_CONFIRMATION`/`EXPIRED` state otherwise).
 - Backfill existing records only after the owner approves.
