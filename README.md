@@ -16,6 +16,7 @@ frontend/              React + Vite app
 infra/                 IAM policy files for the Lambda deploy role; infra/terraform/ holds the Terraform stack (see its README)
 .github/workflows/     deploy-lambdas.yml, terraform.yml (plan on PR, gated apply on main)
 amplify.yml            Amplify build spec for the frontend (monorepo)
+TRACKER.md             open issues and follow-ups
 ```
 
 ## Architecture
