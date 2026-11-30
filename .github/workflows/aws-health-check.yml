@@ -67,14 +67,17 @@ jobs:
           done
           echo "::endgroup::"
 
-          echo "::group::Update Lambda: log health (counts only)"
-          LG=/aws/lambda/pnr-update-tracking
-          count() { aws logs filter-log-events --log-group-name "$LG" --start-time "$START_MS" --filter-pattern "$1" --query 'length(events)' --output text 2>/dev/null || echo "n/a"; }
-          echo "runs started (START lines): $(count '"START RequestId"')"
-          echo "runs finished (END lines): $(count '"END RequestId"')"
-          echo "lines mentioning AccessDenied: $(count 'AccessDenied')"
-          echo "lines mentioning ERROR/Error: $(count '?ERROR ?Error')"
-          echo "lines mentioning Task timed out: $(count '"Task timed out"')"
+          echo "::group::Railkit secret (metadata only, never the value)"
+          aws secretsmanager describe-secret --secret-id pnr-tracker/railkit-api-key \
+            --query '{name:Name,hasValue:length(keys(VersionIdsToStages||`{}`))>`0`,lastChanged:LastChangedDate}' --output table 2>&1 | head -12
+          echo "::endgroup::"
+
+          echo "::group::Log health (counts only, last ${HOURS}h)"
+          count() { aws logs filter-log-events --log-group-name "$1" --start-time "$START_MS" --filter-pattern "$2" --query 'events[].eventId' --output text 2>/dev/null | wc -w; }
+          for fn in pnr-update-tracking pnr-status-checker pnr-track-request; do
+            LG=/aws/lambda/$fn
+            echo "$fn: starts=$(count "$LG" '"START RequestId"') ends=$(count "$LG" '"END RequestId"') accessDenied=$(count "$LG" 'AccessDenied') errors=$(count "$LG" '?ERROR ?Error') timeouts=$(count "$LG" '"Task timed out"') secretReadFailures=$(count "$LG" '"Could not read the Railkit secret"')"
+          done
           echo "::endgroup::"
 
           echo "::group::DynamoDB table"
