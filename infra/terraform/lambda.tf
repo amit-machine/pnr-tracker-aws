@@ -6,10 +6,19 @@ locals {
   sns_arn    = "arn:aws:sns:${var.region}:${local.account_id}:pnr-tracker-*" # one topic per tracking
 
   # Memory/timeout/runtime below match what is live today (read from the first plan).
-  # RAILKIT_API_KEY is a secret: Terraform only seeds a placeholder and then
-  # ignores the value (see ignore_changes), so set the real one in the Lambda
-  # console / CLI. Note the live value still ends up in the (encrypted) state.
-  railkit_env = { RAILKIT_API_KEY = "CHANGE_ME" }
+  # The Railkit key lives in Secrets Manager (see secrets.tf); Lambdas only get the
+  # secret's NAME and read the value at runtime. Terraform never sees the value.
+  #
+  # TRANSITIONAL: the old RAILKIT_API_KEY env var still exists on the live functions.
+  # Terraform ignores it (see ignore_changes) and the code only falls back to it if the
+  # secret has no value. A follow-up change removes it once the secret is in use.
+  railkit_env = {
+    RAILKIT_SECRET_ID = aws_secretsmanager_secret.railkit.name
+    RAILKIT_API_KEY   = "CHANGE_ME"
+  }
+  railkit_policy = [
+    { actions = ["secretsmanager:GetSecretValue"], resources = [aws_secretsmanager_secret.railkit.arn] },
+  ]
 
   lambdas = {
     checker = {
@@ -19,7 +28,7 @@ locals {
       memory  = 128
       timeout = 30
       env     = local.railkit_env
-      policy  = []
+      policy  = local.railkit_policy
     }
     track = {
       name    = "pnr-track-request"
@@ -28,10 +37,10 @@ locals {
       memory  = 128
       timeout = 30
       env     = merge(local.railkit_env, { TRACKING_TABLE_NAME = var.table_name })
-      policy = [
+      policy = concat(local.railkit_policy, [
         { actions = ["dynamodb:PutItem", "dynamodb:Query"], resources = [local.table_arn, "${local.table_arn}/index/PnrEmailIndex"] },
         { actions = ["sns:CreateTopic", "sns:Subscribe"], resources = [local.sns_arn] },
-      ]
+      ])
     }
     get = {
       name    = "pnr-get-tracking"
@@ -62,10 +71,10 @@ locals {
       memory  = 128
       timeout = 30
       env     = merge(local.railkit_env, { TRACKING_TABLE_NAME = var.table_name })
-      policy = [
+      policy = concat(local.railkit_policy, [
         { actions = ["dynamodb:Scan", "dynamodb:UpdateItem"], resources = [local.table_arn] },
         { actions = ["sns:ListSubscriptionsByTopic", "sns:Publish", "sns:DeleteTopic"], resources = [local.sns_arn] },
-      ]
+      ])
     }
   }
 

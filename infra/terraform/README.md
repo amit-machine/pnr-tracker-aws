@@ -44,3 +44,9 @@ Infrastructure as code for PNR Tracker (`ap-south-1`). Needs Terraform **>= 1.11
 ## Public repo: nothing sensitive in CI output
 
 The plan/apply steps pipe Terraform output through a redaction filter (keys, secrets, tokens, 10-digit PNRs) because plans print Lambda environment variables. Keep that filter if you edit the workflow.
+
+## Secrets
+
+- The Railkit API key is in **Secrets Manager** (`pnr-tracker/railkit-api-key`, see `secrets.tf`). Terraform creates the empty secret only. The value is set by hand and never appears in config, plans or state. Lambdas receive the secret's *name* (`RAILKIT_SECRET_ID`) and read the value at cold start.
+- Set or rotate it: console -> Secrets Manager -> `pnr-tracker/railkit-api-key` -> Retrieve secret value -> Edit -> Plaintext -> paste the key only. Lambdas pick up a new value after their next cold start (or force one by touching the function's config).
+- Rule for this repo (it is public): never put a secret in a `.tf` file, a variable or an environment variable that Terraform manages. Use a Secrets Manager secret and pass the Lambda its name.

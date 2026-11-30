@@ -1,6 +1,7 @@
 import { configure, checkPNRStatus } from "railkit";
+import { loadRailkitKey } from "./railkitKey.mjs";
 
-configure(process.env.RAILKIT_API_KEY);
+configure(await loadRailkitKey());
 
 export const handler = async (event) => {
   // For now, support both:
