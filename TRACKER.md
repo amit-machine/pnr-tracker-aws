@@ -11,7 +11,7 @@ Last reviewed: 2026-11-30 (read-only AWS check + full code/README review)
 
 ## Bugs
 
-### BUG-1 Stale active tracking is never updated or stopped  `fixing` (code done, not deployed)
+### BUG-1 Stale active tracking is never updated or stopped  `done` (deployed in #8)
 **Seen:** one record is still `active=true` 12 days after its journey date, still
 "Chart Not Prepared", and `updatedAt == createdAt` (never updated since creation).
 The scheduler Lambda finds it on every 30-minute run and does nothing.
@@ -33,7 +33,7 @@ is polled forever, even after the journey has passed.
 - Decide what to do with the existing stale record (needs owner approval before any
   data change).
 
-### BUG-2 `notificationStatus` is never updated  `fixing` (code done, not deployed)
+### BUG-2 `notificationStatus` is never updated  `done` (deployed in #8)
 **Seen:** all 10 records have `notificationStatus = PENDING_CONFIRMATION`, including
 ones the owner confirmed.
 
@@ -50,21 +50,25 @@ persists the result. `pnr-get-tracking` just returns the stored value.
 - Backfill existing records only after the owner approves.
 - Show the real value in the UI, or drop the field if it stays unused.
 
-### BUG-3 The active record's SNS topic has no subscription at all  `investigating`
+### BUG-3 The active record's SNS topic has no subscription at all  `fixing` (resend path in PR, not deployed)
 **Seen (read-only AWS check):** the topic for the active record exists but has 0
-confirmed, 0 pending and 0 deleted subscriptions, and `ListSubscriptionsByTopic` returns
-an empty list. The ARN stored in the record no longer exists. So
-`isNotificationConfirmed()` can never return true for it.
+confirmed, 0 pending and 0 deleted subscriptions. The ARN stored in the record no longer exists.
 
-**Open questions:**
-- Was the subscription confirmed and later removed (unsubscribe or bounce), or never
-  confirmed within 48h and purged by SNS? CloudTrail shows `Subscribe` by the track
-  Lambda but cannot show link-based confirm/unsubscribe, so this is inconclusive.
-- The owner says this tracking was confirmed. If so, find what removed the subscription.
-- Note `ReturnSubscriptionArn: true` makes SNS return a real ARN even while pending, so the
-  stored `snsSubscriptionArn` says nothing about confirmation state.
-- Related: `isNotificationConfirmed()` requires the subscription endpoint to equal the
-  record email (case-insensitive). Check it for any mismatch (e.g. whitespace, aliases).
+**Evidence on the cause:** the update Lambda logged "Waiting for SNS confirmation" on
+every one of the 96 runs in the 48 hours after creation (none ever saw a confirmed
+subscription), while other trackings were confirmed and notified normally. So this
+subscription was never seen confirmed, and SNS then purged it after 48h. A confirmation
+that the Lambda could not see is not ruled out (the owner says it was confirmed), but
+nothing in the logs, CloudTrail or code points to one. A missed or ignored email, or a mail
+scanner or client consuming the link, remain possible but cannot be proven from AWS.
+
+**Fix:** a repeat `POST /track` for an already-tracked PNR/email now re-subscribes, so SNS
+sends the confirmation email again (only when `notificationStatus` is not `CONFIRMED`;
+no IAM change, the role already has `sns:Subscribe`). The 409 message says so and the UI
+text now mentions the 48 hour limit and how to get the email again.
+
+**Follow-ups:** the Lambda still measures the 48h limit from `createdAt`, so a resend
+late in the window does not extend it; a request that expires can simply be created again.
 
 ---
 

@@ -113,8 +113,9 @@ function TrackingForm({ pnr }) {
             <strong>Can't find it?</strong> Check your Spam or Junk folder.
           </p>
           <p>
-            You must confirm the subscription before PNR updates can be
-            delivered.
+            You must confirm the subscription within 48 hours, otherwise
+            tracking stops and no updates are delivered. If the email is
+            lost, submit the same PNR and email again and we will resend it.
           </p>
 
           <div className="tracking-id-row">
