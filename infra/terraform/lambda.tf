@@ -51,7 +51,7 @@ locals {
     list = {
       name    = "pnr-list-tracking-by-email"
       route   = "GET /trackings"
-      runtime = "nodejs22.x"
+      runtime = "nodejs24.x"
       memory  = 256
       timeout = 10
       env     = { TABLE_NAME = var.table_name }
